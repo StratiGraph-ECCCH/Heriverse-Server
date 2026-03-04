@@ -4,15 +4,24 @@ stages:
 build:
   stage: build
   image: docker:24
+
   services:
     - name: docker:24-dind
       alias: docker
+      command:
+        - "--insecure-registry=$CI_REGISTRY"
+
   variables:
     DOCKER_TLS_CERTDIR: ""
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_DRIVER: overlay2
+
   only:
     - main
+
   before_script:
-    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" http://git.3dresearch.it:5050
+    - docker login -u "$CI_REGISTRY_USER" -p "$CI_REGISTRY_PASSWORD" $CI_REGISTRY
+
   script:
     - docker build -t $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA .
     - docker push $CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA
