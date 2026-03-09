@@ -8,8 +8,6 @@ build:
   services:
     - name: docker:24-dind
       alias: docker
-      command:
-        - "--insecure-registry=git.3dresearch.it:5050"
 
   variables:
     DOCKER_TLS_CERTDIR: ""
