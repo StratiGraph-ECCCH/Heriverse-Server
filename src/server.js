@@ -610,6 +610,53 @@ Auth.init = (app) => {
     }
   });
 
+  app.delete(Auth.API + ":wapp/scene/:id/:rev", async (req, res) => {
+    let O = req.body;
+    let token = req.cookies.access_token;
+    let wapp = req.params.wapp;
+    let id = req.params.id;
+    let rev = req.params.rev;
+    if (!token) return res.status(401).json({ error: TOKEN_ERROR });
+    let authServer = req.headers.authserver;
+    console.log("DELETE SCENE:", { id, rev, wapp, authServer });
+    console.log(authServer);
+    let user = null;
+    if (authServer) {
+      user = await app.userLogged(
+        token,
+        authServer,
+        req.cookies.refresh_token,
+        res,
+        wapp,
+      );
+      if (user == USER_NOT_FOUND) {
+        res.status(404).send(USER_NOT_FOUND);
+        return;
+      } else if (user == TOKEN_ERROR) {
+        res.status(401).send(TOKEN_ERROR);
+        return;
+      } else if (!user._id) {
+        res.status(501).send("ERROR");
+        return;
+      }
+    }
+    let scene = await app.getScene(id, req.params.wapp, false);
+    if (app.ownTheScene(scene, user._id)) {
+      try {
+        scene = await app.deleteScene(scene, rev, user);
+        res.status(204).send("Scene deleted");
+        return;
+      }catch(e){
+        console.log(e);
+        res.status(500).send("ERROR");
+        return;
+       }
+    } else {
+      res.status(401).send("UNAUTHORIZED");
+      return;
+    }
+  });
+
   app.get(Auth.API + ":wapp/scene/:sceneId", async (req, res) => {
     limit = 16;
     page = 0;
@@ -783,6 +830,14 @@ Auth.init = (app) => {
     if (scene) {
       if (scene.creator === userId) return true;
       if (scene.editors && scene.editors.includes(userId)) return true;
+    }
+    return false;
+  };
+
+  app.ownTheScene = (scene, userId) => {
+    console.log("Checking ownership:", { sceneId: scene?._id, userId });
+    if (scene && scene.creator === userId) {
+      return true;
     }
     return false;
   };
@@ -1371,6 +1426,16 @@ Auth.init = (app) => {
     }
   };
 };
+
+  app.deleteScene = async (scene, rev, user) => {
+    try {
+      await db.remove(scene._id, rev);
+      return true;
+    } catch (err) {
+      console.error("Errore durante la cancellazione della scena:", err);
+      return err;
+    }
+  };
 
 // Inizializza il modulo Auth con l'app Express
 Auth.init(app);
