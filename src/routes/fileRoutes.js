@@ -35,6 +35,8 @@ const registerFileRoutes = ({
     controller.uploadHeriverseZipHandler,
   );
 
+  app.get(apiBasePath + ":wapp/files/asset", controller.assetRedirectHandler);
+
   app.get("", controller.indexHandler);
   app.get(apiBasePath, controller.indexHandler);
 

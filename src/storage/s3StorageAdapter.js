@@ -6,10 +6,13 @@ const {
   S3Client,
   HeadBucketCommand,
   CreateBucketCommand,
+  ListObjectsV2Command,
+  DeleteObjectCommand,
+  GetObjectCommand,
 } = require("@aws-sdk/client-s3");
 const { Upload } = require("@aws-sdk/lib-storage");
+const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 const { BaseStorageAdapter } = require("./baseStorageAdapter");
-
 /**
  * Required .env variables:
  * - S3_ENDPOINT: object storage endpoint (e.g. https://s3.eu-west-1.amazonaws.com or MinIO URL)
@@ -122,13 +125,18 @@ class S3StorageAdapter extends BaseStorageAdapter {
     return projectJson;
   }
 
-  async mapUploadedFiles(baseUrl, relativeDir, files) {
+   async mapUploadedFiles(baseUrl, relativeDir, files, wapp) {
     const uploadedUrls = [];
+    const serverBase = this.env.SERVER || baseUrl;
+    const useProxy = this.isPrivate && !!(serverBase && wapp);
 
     for (const file of files) {
       const key = this.#buildObjectKey(relativeDir, file.originalname);
       await this.#uploadFileFromPath(file.path, key);
-      uploadedUrls.push(this.#buildPublicUrl(relativeDir, file.originalname));
+      const url = useProxy
+        ? this.#buildAssetProxyUrl(serverBase, wapp, key)
+        : this.#buildPublicUrl(relativeDir, file.originalname);
+      uploadedUrls.push(url);
 
       await fs.promises.unlink(file.path).catch(() => null);
     }
@@ -144,7 +152,17 @@ class S3StorageAdapter extends BaseStorageAdapter {
     return this.tempRootDir;
   }
 
-  getPublicDirUrl(baseUrl, relativeDir) {
+  #buildAssetProxyUrl(serverBase, wapp, key) {
+  const base = serverBase.replace(/\/$/, "");
+  return `${base}/${wapp}/files/asset?key=${encodeURIComponent(key)}`;
+}
+
+   getPublicDirUrl(baseUrl, relativeDir, wapp) {
+    const serverBase = this.env.SERVER || baseUrl;
+    if (this.isPrivate && serverBase && wapp) {
+      const key = this.#buildObjectKey(relativeDir);
+      return this.#buildAssetProxyUrl(serverBase, wapp, key) + "/";
+    }
     return this.#buildPublicUrl(relativeDir, "");
   }
 
@@ -238,6 +256,8 @@ class S3StorageAdapter extends BaseStorageAdapter {
 
   #buildPublicUrl(relativeDir, filename) {
     const cleanBase = this.publicBaseUrl.replace(/\/$/, "");
+    this.isPrivate = String(this.env.S3_PRIVATE || "false").toLowerCase() === "true";
+    this.isProxyStream = String(this.env.S3_PROXY_STREAM || "false").toLowerCase() === "true";
     const keyPath = this.#buildObjectKey(relativeDir, filename)
       .split("/")
       .map(encodeURIComponent)
@@ -249,6 +269,24 @@ class S3StorageAdapter extends BaseStorageAdapter {
 
     return `${cleanBase}/${keyPath}`;
   }
+
+  async getPresignedUrl(key, expiresIn = 3600) {
+  const cmd = new GetObjectCommand({ Bucket: this.bucket, Key: key });
+  return getSignedUrl(this.client, cmd, { expiresIn });
+}
+
+async getObjectStream(key) {
+  const cmd = new GetObjectCommand({ Bucket: this.bucket, Key: key });
+  const response = await this.client.send(cmd);
+  return { body: response.Body, contentType: response.ContentType, contentLength: response.ContentLength };
+}
+
+getObjectKeyFromUrl(url) {
+  const cleanBase = this.publicBaseUrl.replace(/\/$/, "");
+  if (!url || !url.startsWith(cleanBase)) return null;
+  const encoded = url.slice(cleanBase.length).replace(/^\//, "");
+  return encoded.split("/").map(decodeURIComponent).join("/");
+}
 
   #normalizePrefix(prefix) {
     return String(prefix || "")

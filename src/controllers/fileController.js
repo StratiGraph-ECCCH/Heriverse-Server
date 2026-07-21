@@ -16,6 +16,7 @@ const createFileController = ({ storageAdapter, constants, userLogged }) => {
       process.env.SERVER,
       req.relativeDir,
       req.files,
+      req.params.wapp
     );
 
     res.send({ message: "File caricati con successo", files: filenames });
@@ -37,7 +38,7 @@ const createFileController = ({ storageAdapter, constants, userLogged }) => {
       res.send({
         message: "File ZIP estratto con successo",
         content: {
-          path: storageAdapter.getPublicDirUrl(process.env.SERVER, req.relativeDir),
+          path: storageAdapter.getPublicDirUrl(process.env.SERVER, req.relativeDir, req.params.wapp),
         },
       });
     } catch (error) {
@@ -70,7 +71,7 @@ const createFileController = ({ storageAdapter, constants, userLogged }) => {
         message: "File ZIP estratto con successo",
         content: {
           multigraph,
-          path: storageAdapter.getPublicDirUrl(process.env.SERVER, req.relativeDir),
+          path: storageAdapter.getPublicDirUrl(process.env.SERVER, req.relativeDir, req.params.wapp),
         },
       });
     } catch (error) {
@@ -83,11 +84,30 @@ const createFileController = ({ storageAdapter, constants, userLogged }) => {
     res.sendFile(path.join(__dirname, "..", "index.html"));
   };
 
+  const assetRedirectHandler = async (req, res) => {
+  const key = req.query.key;
+  if (!key) return res.status(400).json({ error: "Missing key parameter" });
+  try {
+    if (storageAdapter.isProxyStream) {
+      const { body, contentType, contentLength } = await storageAdapter.getObjectStream(key);
+      if (contentType) res.setHeader("Content-Type", contentType);
+      if (contentLength) res.setHeader("Content-Length", String(contentLength));
+      res.setHeader("Cache-Control", "private, max-age=3600");
+      return body.pipe(res);
+    }
+    const url = await storageAdapter.getPresignedUrl(key);
+    res.redirect(302, url);
+  } catch (err) {
+    res.status(500).json({ error: "Failed to serve asset", message: err.message });
+  }
+};
+
   return {
     uploadFilesHandler,
     uploadLayerZipHandler,
     uploadHeriverseZipHandler,
     indexHandler,
+    assetRedirectHandler,
   };
 };
 
