@@ -22,7 +22,10 @@ const { BaseStorageAdapter } = require("./baseStorageAdapter");
  * - S3_SECRET_ACCESS_KEY: secret access key
  *
  * Optional .env variables:
- * - S3_PUBLIC_BASE_URL: public base URL used to build file links (if omitted, uses endpoint/bucket)
+ * - S3_PUBLIC_BASE_URL: public base URL used to build file links and to sign presigned URLs
+ *   (if omitted, uses endpoint/bucket). When set to a different host than S3_ENDPOINT, the
+ *   reverse proxy in front of that public host must forward the Host header unchanged to the
+ *   S3/MinIO backend, otherwise SigV4 signature validation on presigned URLs will fail.
  * - S3_PREFIX: key prefix inside bucket (e.g. heriverse)
  * - S3_FORCE_PATH_STYLE: true/false, useful for MinIO and S3-compatible providers
  * - S3_TEMP_DIR: local temp directory for zip extraction and staging uploads
@@ -51,16 +54,34 @@ class S3StorageAdapter extends BaseStorageAdapter {
     this.publicBaseUrl = this.#resolvePublicBaseUrl(env, endpoint, this.bucket);
     this.autoCreateBucket = String(env.S3_AUTO_CREATE_BUCKET || "true").toLowerCase() === "true";
     this.tempRootDir = env.S3_TEMP_DIR || path.join(directory, "uploads");
+    this.isPrivate = String(env.S3_PRIVATE || "false").toLowerCase() === "true";
+    this.isProxyStream = String(env.S3_PROXY_STREAM || "false").toLowerCase() === "true";
+
+    const forcePathStyle = String(env.S3_FORCE_PATH_STYLE || "false").toLowerCase() === "true";
 
     this.client = new S3Client({
       region,
       endpoint,
-      forcePathStyle: String(env.S3_FORCE_PATH_STYLE || "false").toLowerCase() === "true",
+      forcePathStyle,
       credentials: {
         accessKeyId,
         secretAccessKey,
       },
     });
+
+    const publicEndpoint = new URL(this.publicBaseUrl).origin;
+    this.presignClient =
+      publicEndpoint === new URL(endpoint).origin
+        ? this.client
+        : new S3Client({
+            region,
+            endpoint: publicEndpoint,
+            forcePathStyle,
+            credentials: {
+              accessKeyId,
+              secretAccessKey,
+            },
+          });
 
     fs.mkdirSync(this.tempRootDir, { recursive: true });
 
@@ -256,8 +277,6 @@ class S3StorageAdapter extends BaseStorageAdapter {
 
   #buildPublicUrl(relativeDir, filename) {
     const cleanBase = this.publicBaseUrl.replace(/\/$/, "");
-    this.isPrivate = String(this.env.S3_PRIVATE || "false").toLowerCase() === "true";
-    this.isProxyStream = String(this.env.S3_PROXY_STREAM || "false").toLowerCase() === "true";
     const keyPath = this.#buildObjectKey(relativeDir, filename)
       .split("/")
       .map(encodeURIComponent)
@@ -272,7 +291,7 @@ class S3StorageAdapter extends BaseStorageAdapter {
 
   async getPresignedUrl(key, expiresIn = 3600) {
   const cmd = new GetObjectCommand({ Bucket: this.bucket, Key: key });
-  return getSignedUrl(this.client, cmd, { expiresIn });
+  return getSignedUrl(this.presignClient, cmd, { expiresIn });
 }
 
 async getObjectStream(key) {
