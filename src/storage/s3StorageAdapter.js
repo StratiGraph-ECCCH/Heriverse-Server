@@ -15,7 +15,7 @@ const { getSignedUrl } = require("@aws-sdk/s3-request-presigner");
 const { BaseStorageAdapter } = require("./baseStorageAdapter");
 /**
  * Required .env variables:
- * - S3_ENDPOINT: object storage endpoint (e.g. https://s3.eu-west-1.amazonaws.com or MinIO URL)
+ * - S3_ENDPOINT: object storage endpoint (e.g. https://s3.eu-west-1.amazonaws.com or a RustFS URL such as http://rustfs:9000)
  * - S3_REGION: AWS region (e.g. eu-west-1)
  * - S3_BUCKET: target bucket name
  * - S3_ACCESS_KEY_ID: access key id
@@ -25,9 +25,9 @@ const { BaseStorageAdapter } = require("./baseStorageAdapter");
  * - S3_PUBLIC_BASE_URL: public base URL used to build file links and to sign presigned URLs
  *   (if omitted, uses endpoint/bucket). When set to a different host than S3_ENDPOINT, the
  *   reverse proxy in front of that public host must forward the Host header unchanged to the
- *   S3/MinIO backend, otherwise SigV4 signature validation on presigned URLs will fail.
+ *   S3-compatible backend (e.g. RustFS), otherwise SigV4 signature validation on presigned URLs will fail.
  * - S3_PREFIX: key prefix inside bucket (e.g. heriverse)
- * - S3_FORCE_PATH_STYLE: true/false, useful for MinIO and S3-compatible providers
+ * - S3_FORCE_PATH_STYLE: true/false, useful for RustFS and other S3-compatible providers
  * - S3_TEMP_DIR: local temp directory for zip extraction and staging uploads
  * - S3_AUTO_CREATE_BUCKET: true/false, auto-create bucket if missing (default: true)
  */
